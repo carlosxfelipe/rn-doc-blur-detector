@@ -1,4 +1,5 @@
 import { base64ToUint8Array, uint8ArrayToBase64 } from "../base64-jpeg";
+import { detectImageMimeType } from "../base64-png";
 import { DEFAULT_LAPLACIAN_CONFIG } from "../laplacian-blur-detector";
 import type {
   ExtractedDocumentPage,
@@ -80,7 +81,7 @@ export async function extractImagePage(
   const imageSrc = source.base64
     ? source.base64.startsWith("data:")
       ? source.base64
-      : `data:image/jpeg;base64,${source.base64}`
+      : `data:${detectImageMimeType(base64ToUint8Array(source.base64)) ?? "image/jpeg"};base64,${source.base64}`
     : source.uri;
 
   return new Promise((resolve, reject) => {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
+import { encode as encodePng } from "fast-png";
 import jpeg from "jpeg-js";
 
 const require = createRequire(import.meta.url);
@@ -610,4 +611,135 @@ test("extractImagePage aligns portrait framing and clipped edges for EXIF-rotate
   );
   assert.equal(resizedPage.width, 80);
   assert.equal(resizedPage.height, 120);
+});
+
+test("PNG decoding and blur analysis support RGBA, RGB, grayscale, indexed, and 16-bit PNGs", () => {
+  const sharpImg = createSharpCheckerboardRgba(96, 96, 4);
+  const rgbaPng = encodePng({
+    width: sharpImg.width,
+    height: sharpImg.height,
+    channels: 4,
+    depth: 8,
+    data: new Uint8Array(sharpImg.data),
+  });
+
+  assert.equal(cjsCore.isPngBytes(rgbaPng), true);
+  assert.equal(cjsCore.isJpegBytes(rgbaPng), false);
+  assert.equal(cjsCore.detectImageMimeType(rgbaPng), "image/png");
+
+  const pngBase64 = cjsCore.uint8ArrayToBase64(rgbaPng);
+  const blurRes = cjsCore.analyzePngBase64Blur(pngBase64);
+  assert.equal(blurRes.status, "sharp");
+  assert.equal(blurRes.metrics.analyzedWidth, 96);
+  assert.equal(blurRes.metrics.analyzedHeight, 96);
+
+  // RGB (3 channels)
+  const rgbData = new Uint8Array(4 * 2 * 3);
+  rgbData.set([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]);
+  const rgbPng = encodePng({ width: 4, height: 2, channels: 3, depth: 8, data: rgbData });
+  const decRgb = cjsCore.decodeImageBytesToRgba(rgbPng);
+  assert.equal(decRgb.width, 4);
+  assert.equal(decRgb.height, 2);
+  assert.deepEqual(Array.from(decRgb.data.slice(0, 8)), [255, 0, 0, 255, 0, 255, 0, 255]);
+
+  // Indexed palette (with tRNS alpha on index 0)
+  const indexedPng = encodePng({
+    width: 2,
+    height: 2,
+    channels: 1,
+    depth: 8,
+    palette: [
+      [10, 20, 30, 128],
+      [200, 210, 220, 255],
+    ],
+    data: new Uint8Array([0, 1, 1, 0]),
+  });
+  const decIndexed = cjsCore.decodePngBytesToRgba(indexedPng);
+  assert.deepEqual(
+    Array.from(decIndexed.data.slice(0, 8)),
+    [10, 20, 30, 128, 200, 210, 220, 255],
+  );
+
+  // Grayscale 8-bit
+  const gray8Png = encodePng({
+    width: 2,
+    height: 1,
+    channels: 1,
+    depth: 8,
+    data: new Uint8Array([42, 210]),
+  });
+  const decGray8 = cjsCore.decodePngBytesToRgba(gray8Png);
+  assert.deepEqual(
+    Array.from(decGray8.data),
+    [42, 42, 42, 255, 210, 210, 210, 255],
+  );
+
+  // Grayscale 16-bit
+  const gray16Png = encodePng({
+    width: 2,
+    height: 1,
+    channels: 1,
+    depth: 16,
+    data: new Uint16Array([0, 65535]),
+  });
+  const decGray16 = cjsCore.decodePngBytesToRgba(gray16Png);
+  assert.deepEqual(
+    Array.from(decGray16.data),
+    [0, 0, 0, 255, 255, 255, 255, 255],
+  );
+});
+
+test("extractImagePage decodes PNG base64, PNG data URI, and preserves adapter fallback for other formats", async () => {
+  const doc = createFramedBuffer(240, 300, [35, 30, 25]);
+  drawDocumentRect(doc, 45, 44, 195, 256, [246, 246, 246]);
+  const pngBytes = encodePng({
+    width: doc.width,
+    height: doc.height,
+    channels: 4,
+    depth: 8,
+    data: new Uint8Array(doc.data),
+  });
+  const pngBase64 = cjsCore.uint8ArrayToBase64(pngBytes);
+
+  const pageFromBase64 = await cjsPdf.extractImagePage({
+    uri: "file:///contrato-social.png",
+    base64: pngBase64,
+  });
+  assert.equal(pageFromBase64.width, 240);
+  assert.equal(pageFromBase64.height, 300);
+  assert.equal(pageFromBase64.previewUri, "file:///contrato-social.png");
+
+  const pageFromNoUri = await cjsPdf.extractImagePage({
+    uri: "",
+    base64: pngBase64,
+  });
+  assert.ok(pageFromNoUri.previewUri.startsWith("data:image/png;base64,"));
+
+  const pageFromDataUri = await cjsPdf.extractImagePage(
+    { uri: `data:image/png;base64,${pngBase64}` },
+    150,
+  );
+  assert.equal(pageFromDataUri.width, 120);
+  assert.equal(pageFromDataUri.height, 150);
+
+  // Non-JPEG/PNG base64 still delegates to extractImageAdapter when supplied
+  let adapterCalled = false;
+  const adapted = await cjsPdf.extractImagePage(
+    { uri: "file:///image.webp", base64: "UklGRg==" },
+    {
+      maxDim: 1000,
+      extractImageAdapter: async (source) => {
+        adapterCalled = true;
+        return {
+          pageNumber: 1,
+          width: 32,
+          height: 32,
+          rgba: createSolidRgba(32, 32, 255, 255, 255),
+          previewUri: source.uri,
+        };
+      },
+    },
+  );
+  assert.equal(adapterCalled, true);
+  assert.equal(adapted.width, 32);
 });

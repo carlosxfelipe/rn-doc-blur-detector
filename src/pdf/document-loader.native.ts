@@ -1,10 +1,13 @@
 import {
   base64ToUint8Array,
   decodeJpegBase64ToRgba,
-  decodeJpegBytesToRgba,
-  isJpegBytes,
   uint8ArrayToBase64,
 } from "../base64-jpeg";
+import {
+  decodeImageBase64ToRgba,
+  decodeImageBytesToRgba,
+  detectImageMimeType,
+} from "../base64-png";
 import {
   DEFAULT_LAPLACIAN_CONFIG,
   resizeRgbaIfNeeded,
@@ -117,26 +120,38 @@ export async function extractImagePage(
     normalizeImageOptions(maxDimOrOptions);
 
   if (source.base64) {
-    const decoded = decodeJpegBase64ToRgba(source.base64);
-    const rgba = resizeRgbaIfNeeded(decoded, maxDim);
     const rawBase64 = stripDataUriPrefix(source.base64);
-    return {
-      pageNumber: 1,
-      width: rgba.width,
-      height: rgba.height,
-      rgba,
-      previewUri: source.uri || `data:image/jpeg;base64,${rawBase64}`,
-      hasVectorText: false,
-      textItemCount: 0,
-    };
+    const bytes = base64ToUint8Array(rawBase64);
+    const mimeType = detectImageMimeType(bytes);
+    if (mimeType) {
+      const decoded = decodeImageBytesToRgba(bytes);
+      const rgba = resizeRgbaIfNeeded(decoded, maxDim);
+      return {
+        pageNumber: 1,
+        width: rgba.width,
+        height: rgba.height,
+        rgba,
+        previewUri: source.uri || `data:${mimeType};base64,${rawBase64}`,
+        hasVectorText: false,
+        textItemCount: 0,
+      };
+    }
+
+    if (extractImageAdapter) {
+      return extractImageAdapter(source, maxDim);
+    }
+
+    throw new Error(
+      "Unsupported image payload on React Native. Expected JPEG or PNG bytes, or provide an `extractImageAdapter`.",
+    );
   }
 
   if (extractImageAdapter) {
     return extractImageAdapter(source, maxDim);
   }
 
-  if (/^data:image\/jpe?g;base64,/i.test(source.uri)) {
-    const decoded = decodeJpegBase64ToRgba(source.uri);
+  if (/^data:image\/(jpe?g|png);base64,/i.test(source.uri)) {
+    const decoded = decodeImageBase64ToRgba(source.uri);
     const rgba = resizeRgbaIfNeeded(decoded, maxDim);
     return {
       pageNumber: 1,
@@ -150,13 +165,13 @@ export async function extractImagePage(
   }
 
   const bytes = await readUriAsBytes(source.uri);
-  if (!isJpegBytes(bytes)) {
+  if (!detectImageMimeType(bytes)) {
     throw new Error(
-      "Non-JPEG image URI on React Native requires an `extractImageAdapter` or a JPEG `base64` payload.",
+      "Non-JPEG/PNG image URI on React Native requires an `extractImageAdapter` or a JPEG/PNG `base64` payload.",
     );
   }
 
-  const decoded = decodeJpegBytesToRgba(bytes);
+  const decoded = decodeImageBytesToRgba(bytes);
   const rgba = resizeRgbaIfNeeded(decoded, maxDim);
 
   return {

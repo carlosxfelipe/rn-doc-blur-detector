@@ -25,7 +25,7 @@ export interface ImageSourceInput {
   uri: string;
   width?: number;
   height?: number;
-  /** Optional JPEG base64 payload (or data URI) to decode directly without native image manipulation. */
+  /** Optional JPEG or PNG base64 payload (or data URI) to decode directly without native image manipulation. */
   base64?: string;
 }
 

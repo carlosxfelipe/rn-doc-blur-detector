@@ -8,7 +8,7 @@ Zero `.tsx` files, zero coupled UI, and zero `expo-*` dependencies.
 
 | Import                     | Contents                                                                                                                                                                                         |
 | :------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rn-doc-blur-detector`     | Laplacian blur detection engine, document framing evaluator (`analyzeDocumentFraming`), and pure JS JPEG/Base64 decoder (`jpeg-js`)                                                              |
+| `rn-doc-blur-detector`     | Laplacian blur detection engine, document framing evaluator (`analyzeDocumentFraming`), and pure JS JPEG & PNG/Base64 decoders (`jpeg-js`, `fast-png`)                                           |
 | `rn-doc-blur-detector/pdf` | Cross-platform PDF and image extraction (`iOS/Android/Web`), `PDF_WEBVIEW_HTML` (vendored offline `pdfjs-dist@4.10.38` on iOS/Android), `createPdfBridgeController()`, and document/file helpers |
 
 ## Installation
@@ -28,7 +28,7 @@ Or generate a local tarball with `npm run tarball` and install the `.tgz` file d
 
 ## Usage
 
-### 1. Core Engine (RGBA, Grayscale Luminance, or JPEG Base64)
+### 1. Core Engine (RGBA, Grayscale Luminance, or JPEG/PNG Base64)
 
 Works everywhere (Expo, Bare React Native, Web, Node.js):
 
@@ -38,6 +38,7 @@ import {
   analyzeGlobalLaplacianBlur,
   analyzeJpegBase64Blur,
   analyzeLuminanceBlur,
+  analyzePngBase64Blur,
 } from "rn-doc-blur-detector";
 
 // From a raw RGBA pixel buffer (Canvas, Skia, etc.)
@@ -66,21 +67,22 @@ const framingResult = analyzeDocumentFraming(
 // Directly from a grayscale luminance buffer (e.g. Y-plane from VisionCamera Frame Processors)
 const lumResult = analyzeLuminanceBlur(yPlane, 1200, 1600, { locale: "en" });
 
-// From a JPEG Base64 string (e.g. react-native-image-picker with includeBase64: true)
+// From a JPEG or PNG Base64 string (e.g. react-native-image-picker with includeBase64: true)
 const jpegResult = analyzeJpegBase64Blur(jpegBase64, { locale: "en" });
+const pngResult = analyzePngBase64Blur(pngBase64, { locale: "en" });
 ```
 
 ### 2. Images & Multi-page PDFs (`rn-doc-blur-detector/pdf`)
 
 #### Images
 
-`analyzeImage` (or `extractImagePage`) decodes a JPEG `uri` or `base64` payload into RGBA and runs Laplacian analysis:
+`analyzeImage` (or `extractImagePage`) decodes a JPEG or PNG `uri` or `base64` payload into RGBA and runs Laplacian analysis:
 
 ```ts
 import { analyzeImage } from "rn-doc-blur-detector/pdf";
 
 const { analysis, page } = await analyzeImage(
-  { uri: imageUri, base64: optionalJpegBase64 },
+  { uri: imageUri, base64: optionalBase64 },
   {
     framing: "id-card", // optional: "off" | "auto" | "a4" | "id-card" | Partial<DocumentFramingConfig>
     config: { locale: "en" },
@@ -95,7 +97,7 @@ console.log(
 );
 ```
 
-> On React Native, non-JPEG URIs without a `base64` payload (e.g. PNG/HEIC) require a custom `extractImageAdapter` option (for example using Skia, `@bam.tech/react-native-image-resizer`, or `expo-image-manipulator`). On Web, `HTMLCanvasElement` handles all browser-supported formats automatically.
+> On React Native, JPEG and PNG `uri` / `base64` inputs are decoded automatically in pure JS. Other image formats (e.g. HEIC/WebP) require a custom `extractImageAdapter` option (for example using Skia, `@bam.tech/react-native-image-resizer`, or `expo-image-manipulator`). On Web, `HTMLCanvasElement` handles all browser-supported formats automatically.
 
 #### PDFs on React Native (iOS & Android)
 
