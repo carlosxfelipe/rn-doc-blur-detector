@@ -222,9 +222,9 @@ Evaluate whether a document (such as an **ID card / RG / CNH** or **A4 sheet / c
 #### Profiles
 
 - `"off"`: disables framing evaluation (default when `framing` is omitted from `LaplacianBlurConfig`).
-- `"auto"`: general rectangular documents (`minAreaCoverage: 0.25`, aspect ratio `1.12..2.05`).
-- `"a4"`: A4 sheets and contracts (`minAreaCoverage: 0.35`, aspect ratio `1.18..1.72`).
-- `"id-card"`: ID cards / CR80 / RG / CNH (`minAreaCoverage: 0.20`, aspect ratio `1.25..1.88`).
+- `"auto"`: general rectangular documents (`minAreaCoverage: 0.18`, `maxSkewDegrees: 25`, aspect ratio `1.04..2.35`).
+- `"a4"`: A4 sheets and contracts (`minAreaCoverage: 0.24`, `maxSkewDegrees: 24`, aspect ratio `1.06..2.05`).
+- `"id-card"`: ID cards / CR80 / RG / CNH (`minAreaCoverage: 0.15`, `maxSkewDegrees: 25`, aspect ratio `1.10..2.15`).
 
 You can also pass a partial `DocumentFramingConfig` object to override `locale`, `maxAnalysisDim`, `minAreaCoverage`, `minEdgeMarginRatio`, `maxCenterOffsetRatio`, `maxSkewDegrees`, `minAspectRatio`, or `maxAspectRatio`.
 
@@ -309,6 +309,78 @@ const box = framingResult?.metrics.boundingBox;
 - `poor`: document clipped at one or more edges (`clippedEdges.length > 0`), too far (`areaCoverage < minAreaCoverage * 0.78`), not detected, or `score < 55`
 - `warning`: document tilted (`skewDegrees > maxSkewDegrees`), off-center (`centerOffset > maxCenterOffsetRatio`), unexpected aspect ratio for the selected profile, or `55 <= score < 80`
 - `good`: well-framed document (`score >= 80`, no issues) or clean full-page scan/PDF (`isFullPageScan: true`) with matching aspect ratio
+
+---
+
+## Localization & Custom Messages
+
+All user-facing labels and reasons support built-in localization via `locale` (`"pt-BR"` or `"en"`, defaulting to `"pt-BR"`), as well as partial or full overrides via `messages` (`Partial<BlurAnalysisMessages>`).
+
+### Selecting a Built-in Locale
+
+Pass `locale` in your analysis config (or in `summarizeDocumentBlur`, `buildAnalyzedDocument`, `analyzePdf`, or `analyzeImage`):
+
+```ts
+import {
+  analyzeGlobalLaplacianBlur,
+  summarizeDocumentBlur,
+} from "rn-doc-blur-detector";
+
+const pageResult = analyzeGlobalLaplacianBlur(rgbaBuffer, {
+  locale: "en",
+});
+
+const summary = summarizeDocumentBlur([pageResult], {
+  locale: "en",
+});
+```
+
+> **Note:** When document framing evaluation (`framing`) is enabled, `locale` also switches the framing feedback messages between `"pt-BR"` and `"en"`.
+
+### Overriding Specific Messages
+
+Pass `messages` with any subset of `BlurAnalysisMessages` keys to customize specific phrases while keeping the selected `locale` defaults for the rest:
+
+```ts
+const result = analyzeGlobalLaplacianBlur(rgbaBuffer, {
+  locale: "en",
+  messages: {
+    sharpLabel: "Looks great",
+    blurryReason: "Please hold the camera steady and try again.",
+  },
+});
+```
+
+You can also inspect or reuse the built-in dictionaries directly via `BLUR_MESSAGES_BY_LOCALE`:
+
+```ts
+import { BLUR_MESSAGES_BY_LOCALE } from "rn-doc-blur-detector";
+
+console.log(BLUR_MESSAGES_BY_LOCALE.en.sharpLabel); // "Sharp Document"
+```
+
+### Available Message Keys & Defaults
+
+| Key                            | `"pt-BR"` (default)                                                                  | `"en"`                                                                        |
+| :----------------------------- | :----------------------------------------------------------------------------------- | :---------------------------------------------------------------------------- |
+| `insufficientLabel`            | `Conteúdo Insuficiente`                                                              | `Insufficient Content`                                                        |
+| `insufficientReason`           | `Página em branco ou sem contraste suficiente para avaliar nitidez.`                 | `Blank page or insufficient contrast to evaluate sharpness.`                  |
+| `blurryLabel`                  | `Documento Borrado`                                                                  | `Blurry Document`                                                             |
+| `blurryReason`                 | `As bordas e o texto estão suaves ou fora de foco. Tente capturar outra imagem.`     | `Edges and text look soft or out of focus. Try capturing another image.`      |
+| `borderlineLabel`              | `Atenção (Levemente Borrado)`                                                        | `Warning (Slightly Blurry)`                                                   |
+| `borderlineReason`             | `Nitidez limítrofe. Recomenda-se capturar o documento novamente para maior clareza.` | `Borderline sharpness. Consider recapturing the document for better clarity.` |
+| `sharpLabel`                   | `Documento Nítido`                                                                   | `Sharp Document`                                                              |
+| `sharpReason`                  | `Bordas definidas e bom foco em todo o documento.`                                   | `Crisp edges and good focus across the document.`                             |
+| `summaryNoPagesLabel`          | `Sem Páginas`                                                                        | `No Pages`                                                                    |
+| `summaryBlurrySingleLabel`     | `Documento Borrado`                                                                  | `Blurry Document`                                                             |
+| `summaryBlurryMultiPrefix`     | `Borrado`                                                                            | `Blurry`                                                                      |
+| `summaryBorderlineSingleLabel` | `Levemente Borrado`                                                                  | `Slightly Blurry`                                                             |
+| `summaryBorderlineMultiPrefix` | `Atenção`                                                                            | `Warning`                                                                     |
+| `summaryPagePrefix`            | `Pág.`                                                                               | `Page`                                                                        |
+
+> In multi-page summaries (`summarizeDocumentBlur`), when more than one page is affected, the label is formatted as `${prefix} (${summaryPagePrefix} 1, 2)` — for example, `Blurry (Page 1, 2)` or `Borrado (Pág. 1, 2)`.
+
+---
 
 ## Build, Test & Packaging
 

@@ -376,6 +376,60 @@ test("analyzeDocumentFraming evaluates A4, ID cards, clipped edges, and full-pag
   assert.equal(scanRes.metrics.isFullPageScan, true);
 });
 
+function drawRotatedDocRect(buf, cx, cy, w, h, deg, docRgb) {
+  const rad = (deg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const { width, height, data } = buf;
+  const halfW = w / 2;
+  const halfH = h / 2;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const dx = x - cx;
+      const dy = y - cy;
+      const lx = dx * cos + dy * sin;
+      const ly = -dx * sin + dy * cos;
+      if (Math.abs(lx) <= halfW && Math.abs(ly) <= halfH) {
+        const idx = (y * width + x) * 4;
+        const inText =
+          Math.abs(lx) < halfW - 8 &&
+          Math.abs(ly) < halfH - 8 &&
+          Math.floor(ly + halfH) % 10 < 3 &&
+          Math.floor(lx + halfW) % 6 < 3;
+        data[idx] = inText ? 30 : docRgb[0];
+        data[idx + 1] = inText ? 30 : docRgb[1];
+        data[idx + 2] = inText ? 30 : docRgb[2];
+        data[idx + 3] = 255;
+      }
+    }
+  }
+}
+
+test("analyzeDocumentFraming tolerates natural tilt, perspective foreshortening, and minor corner/edge contact", () => {
+  // 20-degree rotated ID card stays good
+  const tiltedCard = createFramedBuffer(240, 200, [35, 32, 30]);
+  drawRotatedDocRect(tiltedCard, 120, 100, 150, 95, 20, [220, 236, 224]);
+  const tiltedRes = cjsCore.analyzeDocumentFraming(tiltedCard, "id-card");
+  assert.equal(tiltedRes.status, "good");
+  assert.ok(tiltedRes.metrics.skewDegrees >= 16);
+
+  // Stronger 32-degree tilt becomes warning (not poor)
+  const steepCard = createFramedBuffer(240, 220, [35, 32, 30]);
+  drawRotatedDocRect(steepCard, 120, 110, 150, 95, 32, [220, 236, 224]);
+  const steepRes = cjsCore.analyzeDocumentFraming(steepCard, "id-card");
+  assert.equal(steepRes.status, "warning");
+  assert.ok(steepRes.score >= 70);
+
+  // Minor partial edge contact (~58% of one edge) returns warning rather than poor
+  const partialEdge = createFramedBuffer(240, 240, [35, 32, 30]);
+  drawDocumentRect(partialEdge, 40, 35, 200, 185, [242, 242, 242]);
+  // Extend only a partial tab (100px out of 161px width) to touch bottom rim
+  drawDocumentRect(partialEdge, 98, 175, 198, 239, [242, 242, 242]);
+  const partialRes = cjsCore.analyzeDocumentFraming(partialEdge, "auto");
+  assert.notEqual(partialRes.status, "poor");
+  assert.ok(partialRes.score >= 70);
+});
+
 test("analyzeGlobalLaplacianBlur attaches framing analysis only when requested", () => {
   const card = createFramedBuffer(180, 320, [36, 32, 30]);
   for (let y = 0; y < 50; y++) {

@@ -82,28 +82,28 @@ export const FRAMING_PROFILE_DEFAULTS: Record<
   Omit<DocumentFramingConfig, "profile" | "locale" | "maxAnalysisDim">
 > = {
   auto: {
-    minAreaCoverage: 0.25,
-    minEdgeMarginRatio: 0.012,
-    maxCenterOffsetRatio: 0.22,
-    maxSkewDegrees: 15,
-    minAspectRatio: 1.12,
-    maxAspectRatio: 2.05,
+    minAreaCoverage: 0.18,
+    minEdgeMarginRatio: 0.005,
+    maxCenterOffsetRatio: 0.28,
+    maxSkewDegrees: 25,
+    minAspectRatio: 1.04,
+    maxAspectRatio: 2.35,
   },
   a4: {
-    minAreaCoverage: 0.35,
-    minEdgeMarginRatio: 0.012,
-    maxCenterOffsetRatio: 0.2,
-    maxSkewDegrees: 14,
-    minAspectRatio: 1.18,
-    maxAspectRatio: 1.72,
+    minAreaCoverage: 0.24,
+    minEdgeMarginRatio: 0.005,
+    maxCenterOffsetRatio: 0.26,
+    maxSkewDegrees: 24,
+    minAspectRatio: 1.06,
+    maxAspectRatio: 2.05,
   },
   "id-card": {
-    minAreaCoverage: 0.2,
-    minEdgeMarginRatio: 0.012,
-    maxCenterOffsetRatio: 0.22,
-    maxSkewDegrees: 15,
-    minAspectRatio: 1.25,
-    maxAspectRatio: 1.88,
+    minAreaCoverage: 0.15,
+    minEdgeMarginRatio: 0.005,
+    maxCenterOffsetRatio: 0.28,
+    maxSkewDegrees: 25,
+    minAspectRatio: 1.1,
+    maxAspectRatio: 2.15,
   },
 };
 
@@ -626,14 +626,17 @@ function locateDocumentBox(
   mu02 /= count;
   mu11 /= count;
 
-  const thetaRad = 0.5 * Math.atan2(2 * mu11, mu20 - mu02);
-  const absDeg = Math.abs((thetaRad * 180) / Math.PI);
-  const skewDegrees = Math.min(absDeg, Math.abs(90 - absDeg));
-
   const common = Math.sqrt((mu20 - mu02) ** 2 + 4 * mu11 * mu11);
   const lambda1 = (mu20 + mu02 + common) / 2;
   const lambda2 = Math.max(1e-6, (mu20 + mu02 - common) / 2);
   const principalAspect = Math.sqrt(lambda1 / lambda2);
+
+  const thetaRad = 0.5 * Math.atan2(2 * mu11, mu20 - mu02);
+  const absDeg = Math.abs((thetaRad * 180) / Math.PI);
+  const rawSkew = Math.min(absDeg, Math.abs(90 - absDeg));
+  // PCA angle is ill-conditioned when the projected shape is nearly square/isotropic.
+  const anisotropy = clamp01((principalAspect - 1.05) / 0.15);
+  const skewDegrees = rawSkew * anisotropy;
 
   return {
     minX,
@@ -647,13 +650,15 @@ function locateDocumentBox(
   };
 }
 
+type EdgeClipSeverity = "none" | "minor" | "major";
+
 function measureBorderSurfaceContinuity(
   rgba: Uint8Array | Uint8ClampedArray,
   grad: Uint8Array,
   width: number,
   height: number,
   box: BoxGeometry,
-): Record<FramingEdge, boolean> {
+): Record<FramingEdge, EdgeClipSeverity> {
   const surface = estimateSurfaceColor(
     rgba,
     width,
@@ -669,7 +674,7 @@ function measureBorderSurfaceContinuity(
     y0: number,
     x1: number,
     y1: number,
-  ): boolean => {
+  ): EdgeClipSeverity => {
     let surfMatch = 0;
     let innerEdgeActivity = 0;
     let total = 0;
@@ -683,10 +688,16 @@ function measureBorderSurfaceContinuity(
         total++;
       }
     }
-    if (total === 0) return false;
+    if (total === 0) return "none";
     const surfRatio = surfMatch / total;
     const edgeRatio = innerEdgeActivity / total;
-    return surfRatio >= 0.62 || (surfRatio >= 0.4 && edgeRatio >= 0.14);
+    if (surfRatio >= 0.72) {
+      return "major";
+    }
+    if (surfRatio >= 0.58 || (surfRatio >= 0.45 && edgeRatio >= 0.14)) {
+      return "minor";
+    }
+    return "none";
   };
 
   return {
@@ -864,7 +875,15 @@ export function analyzeDocumentFraming(
     box,
   );
   const clippedEdges = edges.filter(
-    (edge) => margins[edge] <= cfg.minEdgeMarginRatio && borderContinuity[edge],
+    (edge) =>
+      margins[edge] <= cfg.minEdgeMarginRatio &&
+      borderContinuity[edge] !== "none",
+  );
+  const majorClippedEdges = clippedEdges.filter(
+    (edge) => borderContinuity[edge] === "major",
+  );
+  const minorClippedEdges = clippedEdges.filter(
+    (edge) => borderContinuity[edge] === "minor",
   );
 
   const areaCoverage = clamp01(normW * normH);
@@ -880,15 +899,31 @@ export function analyzeDocumentFraming(
   const issues: string[] = [];
   let score = 100;
 
-  if (clippedEdges.length > 0) {
-    score -= Math.min(55, clippedEdges.length * 25);
+  const hasSevereClip =
+    majorClippedEdges.length > 0 || minorClippedEdges.length >= 2;
+
+  if (hasSevereClip) {
+    score -= Math.min(
+      55,
+      majorClippedEdges.length * 25 + minorClippedEdges.length * 15,
+    );
     const edgeNames = clippedEdges
       .map((e) => EDGE_LABELS[cfg.locale][e])
       .join(", ");
     issues.push(
       isPt
-        ? `Documento cortado ou rente à borda (${edgeNames}). Afaste um pouco a câmera para mostrar os 4 cantos.`
+        ? `Documento cortado na borda (${edgeNames}). Afaste um pouco a câmera para mostrar os 4 cantos.`
         : `Document clipped at frame edge (${edgeNames}). Move back slightly to capture all 4 corners.`,
+    );
+  } else if (minorClippedEdges.length === 1) {
+    score -= 12;
+    const edgeNames = minorClippedEdges
+      .map((e) => EDGE_LABELS[cfg.locale][e])
+      .join(", ");
+    issues.push(
+      isPt
+        ? `Pequena parte próxima ou fora da borda (${edgeNames}). Ajuste levemente se algum dado estiver cortado.`
+        : `Small part near or outside frame edge (${edgeNames}). Adjust slightly if important content is cut off.`,
     );
   }
 
@@ -904,16 +939,16 @@ export function analyzeDocumentFraming(
 
   if (box.skewDegrees > cfg.maxSkewDegrees) {
     const excess = Math.min(1, (box.skewDegrees - cfg.maxSkewDegrees) / 25);
-    score -= Math.round(12 + excess * 18);
+    score -= Math.round(10 + excess * 15);
     issues.push(
       isPt
-        ? `Documento inclinado (~${Math.round(box.skewDegrees)}°). Alinhe paralelamente ao quadro.`
-        : `Document tilted (~${Math.round(box.skewDegrees)}°). Align parallel to the frame.`,
+        ? `Documento bastante inclinado (~${Math.round(box.skewDegrees)}°). Se possível, alinhe um pouco mais ao quadro.`
+        : `Document noticeably tilted (~${Math.round(box.skewDegrees)}°). Align closer to the frame if possible.`,
     );
   }
 
   if (centerOffset > cfg.maxCenterOffsetRatio) {
-    score -= 15;
+    score -= 12;
     issues.push(
       isPt
         ? "Documento descentralizado. Centralize na área de captura."
@@ -926,7 +961,7 @@ export function analyzeDocumentFraming(
     clippedEdges.length === 0 &&
     (aspectRatio < cfg.minAspectRatio || aspectRatio > cfg.maxAspectRatio)
   ) {
-    score -= 20;
+    score -= 15;
     issues.push(
       isPt
         ? `Proporção detectada (${roundTo(aspectRatio)}:1) fora do padrão esperado para ${PROFILE_LABELS[cfg.locale][activeProfile]}.`
@@ -938,8 +973,8 @@ export function analyzeDocumentFraming(
 
   let status: FramingStatus = "good";
   if (
-    clippedEdges.length > 0 ||
-    areaCoverage < cfg.minAreaCoverage * 0.78 ||
+    hasSevereClip ||
+    areaCoverage < cfg.minAreaCoverage * 0.72 ||
     score < 55
   ) {
     status = "poor";
@@ -952,7 +987,7 @@ export function analyzeDocumentFraming(
     label = isPt ? "Enquadramento Adequado" : "Good Framing";
   } else if (status === "warning") {
     label = isPt ? "Ajuste de Enquadramento" : "Adjust Framing";
-  } else if (clippedEdges.length > 0) {
+  } else if (hasSevereClip) {
     label = isPt ? "Documento Cortado" : "Clipped Document";
   } else {
     label = isPt ? "Enquadramento Inadequado" : "Poor Framing";
