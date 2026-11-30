@@ -272,7 +272,12 @@ const box = framingResult?.metrics.boundingBox;
         width: `${box.width * 100}%`,
         height: `${box.height * 100}%`,
         borderWidth: 2,
-        borderColor: framingResult.status === "good" ? "#15803D" : "#B91C1C",
+        borderColor:
+          framingResult.status === "good"
+            ? "#15803D"
+            : framingResult.status === "warning"
+              ? "#B45309"
+              : "#B91C1C",
         borderRadius: 4,
       }}
     />
@@ -306,8 +311,8 @@ const box = framingResult?.metrics.boundingBox;
 ### Framing Status
 
 - `insufficient`: invalid buffer, blank image, or insufficient contrast (`contrast < 20` or `stdDev < 4.5`)
-- `poor`: document clipped at one or more edges (`clippedEdges.length > 0`), too far (`areaCoverage < minAreaCoverage * 0.78`), not detected, or `score < 55`
-- `warning`: document tilted (`skewDegrees > maxSkewDegrees`), off-center (`centerOffset > maxCenterOffsetRatio`), unexpected aspect ratio for the selected profile, or `55 <= score < 80`
+- `poor`: document severely clipped at one or more edges (major border continuity or 2+ clipped edges), too far (`areaCoverage < minAreaCoverage * 0.72`), not detected, or `score < 55`
+- `warning`: minor/partial contact on a single edge, document tilted (`skewDegrees > maxSkewDegrees`), off-center (`centerOffset > maxCenterOffsetRatio`), unexpected aspect ratio for the selected profile, or `55 <= score < 80`
 - `good`: well-framed document (`score >= 80`, no issues) or clean full-page scan/PDF (`isFullPageScan: true`) with matching aspect ratio
 
 ---
@@ -318,19 +323,19 @@ All user-facing labels and reasons support built-in localization via `locale` (`
 
 ### Selecting a Built-in Locale
 
-Pass `locale` in your analysis config (or in `summarizeDocumentBlur`, `buildAnalyzedDocument`, `analyzePdf`, or `analyzeImage`):
+Pass `locale` in your analysis config (or in `aggregateDocumentResults`, `buildAnalyzedDocument`, `analyzePdf`, or `analyzeImage`):
 
 ```ts
 import {
+  aggregateDocumentResults,
   analyzeGlobalLaplacianBlur,
-  summarizeDocumentBlur,
 } from "rn-doc-blur-detector";
 
 const pageResult = analyzeGlobalLaplacianBlur(rgbaBuffer, {
   locale: "en",
 });
 
-const summary = summarizeDocumentBlur([pageResult], {
+const summary = aggregateDocumentResults([pageResult], {
   locale: "en",
 });
 ```
@@ -378,7 +383,7 @@ console.log(BLUR_MESSAGES_BY_LOCALE.en.sharpLabel); // "Sharp Document"
 | `summaryBorderlineMultiPrefix` | `Atenção`                                                                            | `Warning`                                                                     |
 | `summaryPagePrefix`            | `Pág.`                                                                               | `Page`                                                                        |
 
-> In multi-page summaries (`summarizeDocumentBlur`), when more than one page is affected, the label is formatted as `${prefix} (${summaryPagePrefix} 1, 2)` — for example, `Blurry (Page 1, 2)` or `Borrado (Pág. 1, 2)`.
+> In multi-page summaries (`aggregateDocumentResults`), when more than one page is affected, the label is formatted as `${prefix} (${summaryPagePrefix} 1, 2)` — for example, `Blurry (Page 1, 2)` or `Borrado (Pág. 1, 2)`.
 
 ---
 
