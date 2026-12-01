@@ -1,9 +1,11 @@
 export {
+  FRAMING_MESSAGES_BY_LOCALE,
   FRAMING_PROFILE_DEFAULTS,
   analyzeDocumentFraming,
   resolveFramingConfig,
   type ActiveFramingProfile,
   type DocumentFramingConfig,
+  type DocumentFramingMessages,
   type DocumentFramingMetrics,
   type DocumentFramingProfile,
   type DocumentFramingResult,

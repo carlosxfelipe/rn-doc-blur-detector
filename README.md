@@ -226,7 +226,7 @@ Evaluate whether a document (such as an **ID card / RG / CNH** or **A4 sheet / c
 - `"a4"`: A4 sheets and contracts (`minAreaCoverage: 0.24`, `maxSkewDegrees: 24`, aspect ratio `1.06..2.05`).
 - `"id-card"`: ID cards / CR80 / RG / CNH (`minAreaCoverage: 0.15`, `maxSkewDegrees: 25`, aspect ratio `1.10..2.15`).
 
-You can also pass a partial `DocumentFramingConfig` object to override `locale`, `maxAnalysisDim`, `minAreaCoverage`, `minEdgeMarginRatio`, `maxCenterOffsetRatio`, `maxSkewDegrees`, `minAspectRatio`, or `maxAspectRatio`.
+You can also pass a partial `DocumentFramingConfig` object to override `locale`, `messages`, `maxAnalysisDim`, `minAreaCoverage`, `minEdgeMarginRatio`, `maxCenterOffsetRatio`, `maxSkewDegrees`, `minAspectRatio`, or `maxAspectRatio`.
 
 #### Re-evaluating framing & drawing a preview overlay (as in `rn-doc-blur-detector-demo`)
 
@@ -384,6 +384,107 @@ console.log(BLUR_MESSAGES_BY_LOCALE.en.sharpLabel); // "Sharp Document"
 | `summaryPagePrefix`            | `Pág.`                                                                               | `Page`                                                                        |
 
 > In multi-page summaries (`aggregateDocumentResults`), when more than one page is affected, the label is formatted as `${prefix} (${summaryPagePrefix} 1, 2)` — for example, `Blurry (Page 1, 2)` or `Borrado (Pág. 1, 2)`.
+
+### Customizing Messages (Example from `rn-doc-blur-detector-demo`)
+
+You only need to provide the keys you want to replace—any omitted keys automatically keep the defaults for the selected `locale`. For example, if your UI only displays `reason` strings for rejected pages (as in `DocumentsScreen` of `rn-doc-blur-detector-demo`), you can override just those keys:
+
+```ts
+import {
+  type BlurAnalysisMessages,
+  DEFAULT_LAPLACIAN_CONFIG,
+} from "rn-doc-blur-detector";
+import { buildAnalyzedDocument } from "rn-doc-blur-detector/pdf";
+
+const DOCUMENT_BLUR_MESSAGES: Partial<BlurAnalysisMessages> = {
+  insufficientReason:
+    "Não encontramos texto na imagem. Tente de novo em um lugar com mais luz.",
+  blurryReason:
+    "Não dá para ler o texto. Segure firme o celular e capture outra imagem.",
+  borderlineReason:
+    "Imagem legível, mas pode ficar melhor. Se puder, capture outra imagem.",
+};
+
+const analyzed = buildAnalyzedDocument(extractedItem, {
+  ...DEFAULT_LAPLACIAN_CONFIG,
+  locale: "pt-BR",
+  messages: DOCUMENT_BLUR_MESSAGES,
+  framing: "a4",
+});
+```
+
+You can pass the same `messages` object inside `config` for `analyzeImage` / `analyzePdf` (`rn-doc-blur-detector/pdf`), or directly in the options of `analyzeGlobalLaplacianBlur`, `analyzeLuminanceBlur`, `analyzeJpegBase64Blur`, `analyzePngBase64Blur`, and `aggregateDocumentResults`.
+
+> **Note:** Document framing messages (`framing` / `analyzeDocumentFraming`) also support built-in localization (`"pt-BR"` or `"en"`) and partial overrides via `messages?: Partial<DocumentFramingMessages>` inside `DocumentFramingConfig` (separate from `BlurAnalysisMessages`).
+
+### Document Framing Messages (`DocumentFramingMessages`)
+
+When `framing` is enabled (`analyzeDocumentFraming` or `framing !== "off"`), `label`, `reason`, and `issues` are resolved from `FRAMING_MESSAGES_BY_LOCALE[locale]` merged with any `messages` overrides you pass in `DocumentFramingConfig`.
+
+```ts
+import {
+  analyzeDocumentFraming,
+  type DocumentFramingMessages,
+} from "rn-doc-blur-detector";
+import { buildAnalyzedDocument } from "rn-doc-blur-detector/pdf";
+
+const CUSTOM_FRAMING_MESSAGES: Partial<DocumentFramingMessages> = {
+  severeClippedIssue: "Documento cortado ({edges}). Mostre os 4 cantos.",
+  tooFarIssue: "Aproxime mais o documento da câmera ({pct}% do quadro).",
+  goodReason: "Enquadramento perfeito.",
+};
+
+// Direct call:
+const framing = analyzeDocumentFraming(rgbaBuffer, {
+  profile: "id-card",
+  locale: "pt-BR",
+  messages: CUSTOM_FRAMING_MESSAGES,
+});
+
+// Or through buildAnalyzedDocument / analyzeImage / analyzePdf / analyzeGlobalLaplacianBlur:
+const analyzed = buildAnalyzedDocument(extractedItem, {
+  locale: "pt-BR",
+  framing: {
+    profile: "a4",
+    messages: CUSTOM_FRAMING_MESSAGES,
+  },
+});
+```
+
+Placeholders like `{edges}`, `{pct}`, `{deg}`, `{ratio}`, and `{profile}` are optional—if omitted from your custom string, a plain fixed message is returned as-is.
+
+#### Available Framing Message Keys & Defaults (`FRAMING_MESSAGES_BY_LOCALE`)
+
+| Key                   | `"pt-BR"` (default)                                                                                 | `"en"`                                                                                              |
+| :-------------------- | :-------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
+| `unavailableLabel`    | `Enquadramento Indisponível`                                                                        | `Framing Unavailable`                                                                               |
+| `unavailableReason`   | `Buffer de imagem inválido ou vazio.`                                                               | `Invalid or empty image buffer.`                                                                    |
+| `insufficientLabel`   | `Conteúdo Insuficiente`                                                                             | `Insufficient Content`                                                                              |
+| `insufficientReason`  | `Imagem em branco ou sem contraste suficiente para identificar o documento.`                        | `Blank image or insufficient contrast to locate a document.`                                        |
+| `notDetectedLabel`    | `Documento Não Detectado`                                                                           | `Document Not Detected`                                                                             |
+| `notDetectedReason`   | `Não foi possível localizar o documento na imagem. Aproxime e use boa iluminação.`                  | `Could not locate a document in the image. Move closer with even lighting.`                         |
+| `notDetectedIssue`    | `Baixo contraste de texto ou bordas na área central.`                                               | `Low text or border contrast in the capture area.`                                                  |
+| `unusualAspectLabel`  | `Proporção Atípica`                                                                                 | `Unusual Aspect Ratio`                                                                              |
+| `clippedLabel`        | `Documento Cortado`                                                                                 | `Clipped Document`                                                                                  |
+| `poorLabel`           | `Enquadramento Inadequado`                                                                          | `Poor Framing`                                                                                      |
+| `warningLabel`        | `Ajuste de Enquadramento`                                                                           | `Adjust Framing`                                                                                    |
+| `goodLabel`           | `Enquadramento Adequado`                                                                            | `Good Framing`                                                                                      |
+| `fullPageGoodReason`  | `Documento digitalizado ou página completa com margens preservadas.`                                | `Clean full-page scan or PDF with preserved margins.`                                               |
+| `fullPageAspectIssue` | `Proporção ({ratio}:1) diferente do esperado para {profile}.`                                       | `Aspect ratio ({ratio}:1) differs from expected {profile}.`                                         |
+| `severeClippedIssue`  | `Documento cortado na borda ({edges}). Afaste um pouco a câmera para mostrar os 4 cantos.`          | `Document clipped at frame edge ({edges}). Move back slightly to capture all 4 corners.`            |
+| `minorClippedIssue`   | `Pequena parte próxima ou fora da borda ({edges}). Ajuste levemente se algum dado estiver cortado.` | `Small part near or outside frame edge ({edges}). Adjust slightly if important content is cut off.` |
+| `tooFarIssue`         | `Documento muito distante ({pct}% do quadro). Aproxime a câmera.`                                   | `Document too far ({pct}% of frame). Move closer.`                                                  |
+| `tiltedIssue`         | `Documento bastante inclinado (~{deg}°). Se possível, alinhe um pouco mais ao quadro.`              | `Document noticeably tilted (~{deg}°). Align closer to the frame if possible.`                      |
+| `offCenterIssue`      | `Documento descentralizado. Centralize na área de captura.`                                         | `Document off-center. Center it within the capture area.`                                           |
+| `aspectMismatchIssue` | `Proporção detectada ({ratio}:1) fora do padrão esperado para {profile}.`                           | `Detected aspect ratio ({ratio}:1) outside expected range for {profile}.`                           |
+| `goodReason`          | `Documento bem enquadrado ({pct}% do quadro, bordas preservadas).`                                  | `Document well framed ({pct}% of frame, edges preserved).`                                          |
+| `edgeTop`             | `superior`                                                                                          | `top`                                                                                               |
+| `edgeRight`           | `direita`                                                                                           | `right`                                                                                             |
+| `edgeBottom`          | `inferior`                                                                                          | `bottom`                                                                                            |
+| `edgeLeft`            | `esquerda`                                                                                          | `left`                                                                                              |
+| `profileAuto`         | `documento`                                                                                         | `document`                                                                                          |
+| `profileA4`           | `folha A4 / contrato`                                                                               | `A4 sheet / contract`                                                                               |
+| `profileIdCard`       | `identidade`                                                                                        | `ID card`                                                                                           |
 
 ---
 

@@ -13,9 +13,41 @@ export type FramingStatus = "good" | "warning" | "poor" | "insufficient";
 
 export type FramingEdge = "top" | "right" | "bottom" | "left";
 
+export interface DocumentFramingMessages {
+  unavailableLabel: string;
+  unavailableReason: string;
+  insufficientLabel: string;
+  insufficientReason: string;
+  notDetectedLabel: string;
+  notDetectedReason: string;
+  notDetectedIssue: string;
+  unusualAspectLabel: string;
+  clippedLabel: string;
+  poorLabel: string;
+  warningLabel: string;
+  goodLabel: string;
+  fullPageGoodReason: string;
+  fullPageAspectIssue: string;
+  severeClippedIssue: string;
+  minorClippedIssue: string;
+  tooFarIssue: string;
+  tiltedIssue: string;
+  offCenterIssue: string;
+  aspectMismatchIssue: string;
+  goodReason: string;
+  edgeTop: string;
+  edgeRight: string;
+  edgeBottom: string;
+  edgeLeft: string;
+  profileAuto: string;
+  profileA4: string;
+  profileIdCard: string;
+}
+
 export interface DocumentFramingConfig {
   profile: DocumentFramingProfile;
   locale: BlurLocale;
+  messages?: Partial<DocumentFramingMessages>;
   maxAnalysisDim: number;
   minAreaCoverage: number;
   minEdgeMarginRatio: number;
@@ -107,36 +139,137 @@ export const FRAMING_PROFILE_DEFAULTS: Record<
   },
 };
 
-const EDGE_LABELS: Record<BlurLocale, Record<FramingEdge, string>> = {
+export const FRAMING_MESSAGES_BY_LOCALE: Record<
+  BlurLocale,
+  DocumentFramingMessages
+> = {
   "pt-BR": {
-    top: "superior",
-    right: "direita",
-    bottom: "inferior",
-    left: "esquerda",
+    unavailableLabel: "Enquadramento Indisponível",
+    unavailableReason: "Buffer de imagem inválido ou vazio.",
+    insufficientLabel: "Conteúdo Insuficiente",
+    insufficientReason:
+      "Imagem em branco ou sem contraste suficiente para identificar o documento.",
+    notDetectedLabel: "Documento Não Detectado",
+    notDetectedReason:
+      "Não foi possível localizar o documento na imagem. Aproxime e use boa iluminação.",
+    notDetectedIssue: "Baixo contraste de texto ou bordas na área central.",
+    unusualAspectLabel: "Proporção Atípica",
+    clippedLabel: "Documento Cortado",
+    poorLabel: "Enquadramento Inadequado",
+    warningLabel: "Ajuste de Enquadramento",
+    goodLabel: "Enquadramento Adequado",
+    fullPageGoodReason:
+      "Documento digitalizado ou página completa com margens preservadas.",
+    fullPageAspectIssue:
+      "Proporção ({ratio}:1) diferente do esperado para {profile}.",
+    severeClippedIssue:
+      "Documento cortado na borda ({edges}). Afaste um pouco a câmera para mostrar os 4 cantos.",
+    minorClippedIssue:
+      "Pequena parte próxima ou fora da borda ({edges}). Ajuste levemente se algum dado estiver cortado.",
+    tooFarIssue:
+      "Documento muito distante ({pct}% do quadro). Aproxime a câmera.",
+    tiltedIssue:
+      "Documento bastante inclinado (~{deg}°). Se possível, alinhe um pouco mais ao quadro.",
+    offCenterIssue: "Documento descentralizado. Centralize na área de captura.",
+    aspectMismatchIssue:
+      "Proporção detectada ({ratio}:1) fora do padrão esperado para {profile}.",
+    goodReason:
+      "Documento bem enquadrado ({pct}% do quadro, bordas preservadas).",
+    edgeTop: "superior",
+    edgeRight: "direita",
+    edgeBottom: "inferior",
+    edgeLeft: "esquerda",
+    profileAuto: "documento",
+    profileA4: "folha A4 / contrato",
+    profileIdCard: "identidade",
   },
   en: {
-    top: "top",
-    right: "right",
-    bottom: "bottom",
-    left: "left",
+    unavailableLabel: "Framing Unavailable",
+    unavailableReason: "Invalid or empty image buffer.",
+    insufficientLabel: "Insufficient Content",
+    insufficientReason:
+      "Blank image or insufficient contrast to locate a document.",
+    notDetectedLabel: "Document Not Detected",
+    notDetectedReason:
+      "Could not locate a document in the image. Move closer with even lighting.",
+    notDetectedIssue: "Low text or border contrast in the capture area.",
+    unusualAspectLabel: "Unusual Aspect Ratio",
+    clippedLabel: "Clipped Document",
+    poorLabel: "Poor Framing",
+    warningLabel: "Adjust Framing",
+    goodLabel: "Good Framing",
+    fullPageGoodReason: "Clean full-page scan or PDF with preserved margins.",
+    fullPageAspectIssue:
+      "Aspect ratio ({ratio}:1) differs from expected {profile}.",
+    severeClippedIssue:
+      "Document clipped at frame edge ({edges}). Move back slightly to capture all 4 corners.",
+    minorClippedIssue:
+      "Small part near or outside frame edge ({edges}). Adjust slightly if important content is cut off.",
+    tooFarIssue: "Document too far ({pct}% of frame). Move closer.",
+    tiltedIssue:
+      "Document noticeably tilted (~{deg}°). Align closer to the frame if possible.",
+    offCenterIssue: "Document off-center. Center it within the capture area.",
+    aspectMismatchIssue:
+      "Detected aspect ratio ({ratio}:1) outside expected range for {profile}.",
+    goodReason: "Document well framed ({pct}% of frame, edges preserved).",
+    edgeTop: "top",
+    edgeRight: "right",
+    edgeBottom: "bottom",
+    edgeLeft: "left",
+    profileAuto: "document",
+    profileA4: "A4 sheet / contract",
+    profileIdCard: "ID card",
   },
 };
 
-const PROFILE_LABELS: Record<
-  BlurLocale,
-  Record<ActiveFramingProfile, string>
-> = {
-  "pt-BR": {
-    auto: "documento",
-    a4: "folha A4 / contrato",
-    "id-card": "identidade (RG/CNH)",
-  },
-  en: {
-    auto: "document",
-    a4: "A4 sheet / contract",
-    "id-card": "ID card",
-  },
-};
+function resolveFramingMessages(
+  locale: BlurLocale = "pt-BR",
+  overrides?: Partial<DocumentFramingMessages>,
+): DocumentFramingMessages {
+  return {
+    ...FRAMING_MESSAGES_BY_LOCALE[locale],
+    ...overrides,
+  };
+}
+
+function formatFramingMessage(
+  template: string,
+  params: Record<string, string | number>,
+): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in params ? String(params[key]) : match,
+  );
+}
+
+function getEdgeLabel(
+  messages: DocumentFramingMessages,
+  edge: FramingEdge,
+): string {
+  switch (edge) {
+    case "top":
+      return messages.edgeTop;
+    case "right":
+      return messages.edgeRight;
+    case "bottom":
+      return messages.edgeBottom;
+    case "left":
+      return messages.edgeLeft;
+  }
+}
+
+function getProfileLabel(
+  messages: DocumentFramingMessages,
+  profile: ActiveFramingProfile,
+): string {
+  switch (profile) {
+    case "auto":
+      return messages.profileAuto;
+    case "a4":
+      return messages.profileA4;
+    case "id-card":
+      return messages.profileIdCard;
+  }
+}
 
 function nowMs(): number {
   const perf = (globalThis as { performance?: { now: () => number } })
@@ -170,6 +303,7 @@ export function resolveFramingConfig(
   return {
     profile,
     locale: overrides.locale ?? locale,
+    messages: overrides.messages,
     maxAnalysisDim: overrides.maxAnalysisDim ?? 240,
     minAreaCoverage: overrides.minAreaCoverage ?? defaults.minAreaCoverage,
     minEdgeMarginRatio:
@@ -725,7 +859,7 @@ export function analyzeDocumentFraming(
   const cfg = resolveFramingConfig(userConfig);
   const activeProfile: ActiveFramingProfile =
     cfg.profile === "off" ? "auto" : cfg.profile;
-  const isPt = cfg.locale === "pt-BR";
+  const messages = resolveFramingMessages(cfg.locale, cfg.messages);
 
   const emptyMetrics = (elapsedMs: number): DocumentFramingMetrics => ({
     boundingBox: null,
@@ -747,10 +881,8 @@ export function analyzeDocumentFraming(
     return {
       status: "insufficient",
       profile: activeProfile,
-      label: isPt ? "Enquadramento Indisponível" : "Framing Unavailable",
-      reason: isPt
-        ? "Buffer de imagem inválido ou vazio."
-        : "Invalid or empty image buffer.",
+      label: messages.unavailableLabel,
+      reason: messages.unavailableReason,
       score: 0,
       issues: [],
       metrics: emptyMetrics(nowMs() - t0),
@@ -765,10 +897,8 @@ export function analyzeDocumentFraming(
     return {
       status: "insufficient",
       profile: activeProfile,
-      label: isPt ? "Conteúdo Insuficiente" : "Insufficient Content",
-      reason: isPt
-        ? "Imagem em branco ou sem contraste suficiente para identificar o documento."
-        : "Blank image or insufficient contrast to locate a document.",
+      label: messages.insufficientLabel,
+      reason: messages.insufficientReason,
       score: 0,
       issues: [],
       metrics: emptyMetrics(nowMs() - t0),
@@ -797,9 +927,10 @@ export function analyzeDocumentFraming(
     ) {
       score -= 25;
       issues.push(
-        isPt
-          ? `Proporção (${roundTo(aspectRatio)}:1) diferente do esperado para ${PROFILE_LABELS[cfg.locale][activeProfile]}.`
-          : `Aspect ratio (${roundTo(aspectRatio)}:1) differs from expected ${PROFILE_LABELS[cfg.locale][activeProfile]}.`,
+        formatFramingMessage(messages.fullPageAspectIssue, {
+          ratio: roundTo(aspectRatio),
+          profile: getProfileLabel(messages, activeProfile),
+        }),
       );
     }
 
@@ -808,18 +939,8 @@ export function analyzeDocumentFraming(
       status,
       profile: activeProfile,
       label:
-        status === "good"
-          ? isPt
-            ? "Enquadramento Adequado"
-            : "Good Framing"
-          : isPt
-            ? "Proporção Atípica"
-            : "Unusual Aspect Ratio",
-      reason:
-        issues[0] ??
-        (isPt
-          ? "Documento digitalizado ou página completa com margens preservadas."
-          : "Clean full-page scan or PDF with preserved margins."),
+        status === "good" ? messages.goodLabel : messages.unusualAspectLabel,
+      reason: issues[0] ?? messages.fullPageGoodReason,
       score,
       issues,
       metrics: {
@@ -841,16 +962,10 @@ export function analyzeDocumentFraming(
     return {
       status: "poor",
       profile: activeProfile,
-      label: isPt ? "Documento Não Detectado" : "Document Not Detected",
-      reason: isPt
-        ? "Não foi possível localizar o documento na imagem. Aproxime e use boa iluminação."
-        : "Could not locate a document in the image. Move closer with even lighting.",
+      label: messages.notDetectedLabel,
+      reason: messages.notDetectedReason,
       score: 20,
-      issues: [
-        isPt
-          ? "Baixo contraste de texto ou bordas na área central."
-          : "Low text or border contrast in the capture area.",
-      ],
+      issues: [messages.notDetectedIssue],
       metrics: emptyMetrics(nowMs() - t0),
     };
   }
@@ -908,22 +1023,18 @@ export function analyzeDocumentFraming(
       majorClippedEdges.length * 25 + minorClippedEdges.length * 15,
     );
     const edgeNames = clippedEdges
-      .map((e) => EDGE_LABELS[cfg.locale][e])
+      .map((e) => getEdgeLabel(messages, e))
       .join(", ");
     issues.push(
-      isPt
-        ? `Documento cortado na borda (${edgeNames}). Afaste um pouco a câmera para mostrar os 4 cantos.`
-        : `Document clipped at frame edge (${edgeNames}). Move back slightly to capture all 4 corners.`,
+      formatFramingMessage(messages.severeClippedIssue, { edges: edgeNames }),
     );
   } else if (minorClippedEdges.length === 1) {
     score -= 12;
     const edgeNames = minorClippedEdges
-      .map((e) => EDGE_LABELS[cfg.locale][e])
+      .map((e) => getEdgeLabel(messages, e))
       .join(", ");
     issues.push(
-      isPt
-        ? `Pequena parte próxima ou fora da borda (${edgeNames}). Ajuste levemente se algum dado estiver cortado.`
-        : `Small part near or outside frame edge (${edgeNames}). Adjust slightly if important content is cut off.`,
+      formatFramingMessage(messages.minorClippedIssue, { edges: edgeNames }),
     );
   }
 
@@ -931,9 +1042,9 @@ export function analyzeDocumentFraming(
     const deficit = (cfg.minAreaCoverage - areaCoverage) / cfg.minAreaCoverage;
     score -= Math.round(20 + deficit * 25);
     issues.push(
-      isPt
-        ? `Documento muito distante (${Math.round(areaCoverage * 100)}% do quadro). Aproxime a câmera.`
-        : `Document too far (${Math.round(areaCoverage * 100)}% of frame). Move closer.`,
+      formatFramingMessage(messages.tooFarIssue, {
+        pct: Math.round(areaCoverage * 100),
+      }),
     );
   }
 
@@ -941,19 +1052,15 @@ export function analyzeDocumentFraming(
     const excess = Math.min(1, (box.skewDegrees - cfg.maxSkewDegrees) / 25);
     score -= Math.round(10 + excess * 15);
     issues.push(
-      isPt
-        ? `Documento bastante inclinado (~${Math.round(box.skewDegrees)}°). Se possível, alinhe um pouco mais ao quadro.`
-        : `Document noticeably tilted (~${Math.round(box.skewDegrees)}°). Align closer to the frame if possible.`,
+      formatFramingMessage(messages.tiltedIssue, {
+        deg: Math.round(box.skewDegrees),
+      }),
     );
   }
 
   if (centerOffset > cfg.maxCenterOffsetRatio) {
     score -= 12;
-    issues.push(
-      isPt
-        ? "Documento descentralizado. Centralize na área de captura."
-        : "Document off-center. Center it within the capture area.",
-    );
+    issues.push(messages.offCenterIssue);
   }
 
   if (
@@ -963,9 +1070,10 @@ export function analyzeDocumentFraming(
   ) {
     score -= 15;
     issues.push(
-      isPt
-        ? `Proporção detectada (${roundTo(aspectRatio)}:1) fora do padrão esperado para ${PROFILE_LABELS[cfg.locale][activeProfile]}.`
-        : `Detected aspect ratio (${roundTo(aspectRatio)}:1) outside expected range for ${PROFILE_LABELS[cfg.locale][activeProfile]}.`,
+      formatFramingMessage(messages.aspectMismatchIssue, {
+        ratio: roundTo(aspectRatio),
+        profile: getProfileLabel(messages, activeProfile),
+      }),
     );
   }
 
@@ -984,20 +1092,20 @@ export function analyzeDocumentFraming(
 
   let label: string;
   if (status === "good") {
-    label = isPt ? "Enquadramento Adequado" : "Good Framing";
+    label = messages.goodLabel;
   } else if (status === "warning") {
-    label = isPt ? "Ajuste de Enquadramento" : "Adjust Framing";
+    label = messages.warningLabel;
   } else if (hasSevereClip) {
-    label = isPt ? "Documento Cortado" : "Clipped Document";
+    label = messages.clippedLabel;
   } else {
-    label = isPt ? "Enquadramento Inadequado" : "Poor Framing";
+    label = messages.poorLabel;
   }
 
   const reason =
     issues[0] ??
-    (isPt
-      ? `Documento bem enquadrado (${Math.round(areaCoverage * 100)}% do quadro, bordas preservadas).`
-      : `Document well framed (${Math.round(areaCoverage * 100)}% of frame, edges preserved).`);
+    formatFramingMessage(messages.goodReason, {
+      pct: Math.round(areaCoverage * 100),
+    });
 
   return {
     status,

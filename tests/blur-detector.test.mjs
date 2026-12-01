@@ -797,3 +797,127 @@ test("extractImagePage decodes PNG base64, PNG data URI, and preserves adapter f
   assert.equal(adapterCalled, true);
   assert.equal(adapted.width, 32);
 });
+
+test("analyzeDocumentFraming supports custom messages and placeholders with locale fallback", () => {
+  assert.equal(
+    cjsCore.FRAMING_MESSAGES_BY_LOCALE["pt-BR"].goodLabel,
+    "Enquadramento Adequado",
+  );
+  assert.equal(cjsCore.FRAMING_MESSAGES_BY_LOCALE.en.goodLabel, "Good Framing");
+
+  // Insufficient buffer with custom label/reason
+  const blank = createSolidRgba(120, 120, 245, 245, 245);
+  const blankCustom = cjsCore.analyzeDocumentFraming(blank, {
+    profile: "auto",
+    locale: "pt-BR",
+    messages: {
+      insufficientLabel: "Sem documento visível",
+      insufficientReason: "Fundo vazio, posicione o documento na câmera.",
+    },
+  });
+  assert.equal(blankCustom.status, "insufficient");
+  assert.equal(blankCustom.label, "Sem documento visível");
+  assert.equal(
+    blankCustom.reason,
+    "Fundo vazio, posicione o documento na câmera.",
+  );
+
+  // Clipped document with {edges} + custom edge names while preserving default clippedLabel
+  const clipped = createFramedBuffer(240, 240, [30, 30, 30]);
+  drawDocumentRect(clipped, 60, 50, 239, 239, [245, 245, 245]);
+  const clippedCustom = cjsCore.analyzeDocumentFraming(clipped, {
+    profile: "a4",
+    locale: "pt-BR",
+    messages: {
+      edgeRight: "lado direito",
+      edgeBottom: "parte de baixo",
+      severeClippedIssue: "Corte detectado ({edges}). Afaste o celular.",
+    },
+  });
+  assert.equal(clippedCustom.status, "poor");
+  assert.equal(clippedCustom.label, "Documento Cortado");
+  assert.equal(
+    clippedCustom.reason,
+    "Corte detectado (lado direito, parte de baixo). Afaste o celular.",
+  );
+
+  // Fixed string without placeholders works cleanly for tilted / good cases
+  const tiltedCard = createFramedBuffer(240, 220, [35, 32, 30]);
+  drawRotatedDocRect(tiltedCard, 120, 110, 150, 95, 32, [220, 236, 224]);
+  const tiltedCustom = cjsCore.analyzeDocumentFraming(tiltedCard, {
+    profile: "id-card",
+    locale: "en",
+    messages: {
+      warningLabel: "Straighten Card",
+      tiltedIssue: "Tilted by ~{deg} deg.",
+    },
+  });
+  assert.equal(tiltedCustom.status, "warning");
+  assert.equal(tiltedCustom.label, "Straighten Card");
+  assert.match(tiltedCustom.reason, /^Tilted by ~\d+ deg\.$/);
+
+  // Full-page scan aspect ratio mismatch with {ratio} & {profile}
+  const fullScan = createFramedBuffer(240, 240, [250, 250, 250]);
+  drawDocumentRect(fullScan, 18, 18, 222, 222, [250, 250, 250]);
+  const scanCustom = cjsCore.analyzeDocumentFraming(fullScan, {
+    profile: "id-card",
+    locale: "pt-BR",
+    messages: {
+      unusualAspectLabel: "Formato diferente",
+      profileIdCard: "RG/CNH",
+      fullPageAspectIssue: "Proporção {ratio}:1 inválida para {profile}.",
+    },
+  });
+  assert.equal(scanCustom.status, "warning");
+  assert.equal(scanCustom.label, "Formato diferente");
+  assert.equal(scanCustom.reason, "Proporção 1:1 inválida para RG/CNH.");
+
+  // Propagation through analyzeGlobalLaplacianBlur and buildAnalyzedDocument
+  const a4 = createFramedBuffer(240, 300, [35, 30, 25]);
+  drawDocumentRect(a4, 45, 44, 195, 256, [246, 246, 246]);
+  const blurAndFraming = cjsCore.analyzeGlobalLaplacianBlur(a4, {
+    locale: "en",
+    framing: {
+      profile: "a4",
+      messages: {
+        goodLabel: "Framed OK",
+        goodReason: "Coverage is {pct}%.",
+      },
+    },
+  });
+  assert.equal(blurAndFraming.framing?.status, "good");
+  assert.equal(blurAndFraming.framing?.label, "Framed OK");
+  assert.match(blurAndFraming.framing?.reason ?? "", /^Coverage is \d+%.\s*$/);
+
+  const built = cjsPdf.buildAnalyzedDocument(
+    {
+      id: "doc-1",
+      name: "doc.png",
+      type: "image",
+      totalPages: 1,
+      truncated: false,
+      pages: [
+        {
+          pageNumber: 1,
+          width: a4.width,
+          height: a4.height,
+          rgba: a4,
+          previewUri: "file:///doc.png",
+        },
+      ],
+    },
+    {
+      locale: "pt-BR",
+      framing: {
+        profile: "a4",
+        messages: {
+          goodReason: "Documento bem posicionado!",
+        },
+      },
+    },
+  );
+  assert.equal(
+    built.pageAnalyses[0].framing?.reason,
+    "Documento bem posicionado!",
+  );
+});
